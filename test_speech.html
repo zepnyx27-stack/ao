@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>音声認識テスト（青 PWA検証）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: sans-serif; font-size: 18px; background: #f5f5f5; color: #222; padding: 12px; }
+  #env-bar { background: #222; color: #ccc; font-size: 13px; padding: 8px 12px; border-radius: 8px; margin-bottom: 12px; line-height: 1.6; word-break: break-all; }
+  h1 { font-size: 22px; margin-bottom: 12px; }
+  #btn { display: block; width: 100%; padding: 24px; font-size: 28px; font-weight: bold; border: none; border-radius: 16px; cursor: pointer; background: #2a7; color: #fff; margin-bottom: 16px; transition: background 0.2s; }
+  #btn.running { background: #d44; }
+  #transcript { min-height: 80px; background: #fff; border: 1px solid #ccc; border-radius: 10px; padding: 12px; margin-bottom: 12px; line-height: 1.8; }
+  .interim { color: #888; }
+  .final { color: #111; font-weight: bold; }
+  #timing-log, #error-log { background: #fff; border: 1px solid #ccc; border-radius: 10px; padding: 10px; margin-bottom: 12px; font-size: 14px; max-height: 160px; overflow-y: auto; }
+  #timing-log h3, #error-log h3 { font-size: 15px; margin-bottom: 6px; color: #555; }
+  .timing-entry { padding: 3px 0; border-bottom: 1px solid #eee; }
+  .error-entry { color: #c33; padding: 3px 0; }
+  #copy-btn { display: block; width: 100%; padding: 16px; font-size: 20px; border: none; border-radius: 12px; background: #448; color: #fff; cursor: pointer; margin-bottom: 24px; }
+  h2 { font-size: 18px; margin-bottom: 8px; margin-top: 16px; }
+  .test-set { background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; }
+  .test-set h3 { font-size: 15px; color: #448; margin-bottom: 6px; }
+  .test-set ol { padding-left: 20px; line-height: 2; font-size: 16px; }
+</style>
+</head>
+<body>
+
+<div id="env-bar">環境情報を読み込み中...</div>
+
+<h1>🎤 音声認識テスト</h1>
+
+<button id="btn" onclick="toggleRecognition()">開始</button>
+
+<div id="transcript"><span style="color:#aaa">ここに認識結果が表示されます</span></div>
+
+<div id="timing-log"><h3>⏱ タイミングログ</h3></div>
+<div id="error-log"><h3>⚠️ エラーログ</h3></div>
+
+<button id="copy-btn" onclick="copyLog()">📋 結果をコピー（JSON）</button>
+
+<h2>テスト発話セット</h2>
+
+<div class="test-set">
+  <h3>A. 標準的な日常文</h3>
+  <ol>
+    <li>今日は天気がいいので散歩に行きました</li>
+    <li>夕食にカレーライスを作るつもりです</li>
+    <li>電車が遅れて会議に少し遅刻してしまいました</li>
+    <li>最近スマートフォンの使い方がようやくわかってきました</li>
+  </ol>
+</div>
+
+<div class="test-set">
+  <h3>B. 関西弁</h3>
+  <ol>
+    <li>ほんまにそれでええんかなと思てんねん</li>
+    <li>なんでそんなことになってしもたんやろ</li>
+    <li>ちょっと待ってや、今すぐ行くから</li>
+    <li>あんたそれ知らんかったん、びっくりやわ</li>
+  </ol>
+</div>
+
+<div class="test-set">
+  <h3>C. 同音異義語を含む文</h3>
+  <ol>
+    <li>橋の端を箸を持って歩く</li>
+    <li>機械の機会に感謝する記者が来社した</li>
+    <li>高校の校長が交渉して工場を見学した</li>
+    <li>意志の強い医師が石の多い場所で診察した</li>
+  </ol>
+</div>
+
+<div class="test-set">
+  <h3>D. 数字・日付・固有名詞</h3>
+  <ol>
+    <li>6月11日の朝9時に大阪駅で待ち合わせです</li>
+    <li>消費税は10パーセントで税込み価格は1100円です</li>
+    <li>東京スカイツリーの高さは634メートルあります</li>
+    <li>山田太郎さんの電話番号は080の1234の5678です</li>
+  </ol>
+</div>
+
+<div class="test-set">
+  <h3>E. ゆっくり・小声・もごもご発話</h3>
+  <ol>
+    <li>（Aの1番を意図的にゆっくり）今日は…天気が…いいので…散歩に…行きました</li>
+    <li>（Aの2番を小声で）夕食にカレーライスを作るつもりです</li>
+    <li>（Aの3番をもごもごと）電車が遅れて会議に少し遅刻してしまいました</li>
+    <li>（Aの4番を離れた位置から）最近スマートフォンの使い方がようやくわかってきました</li>
+  </ol>
+</div>
+
+<script>
+  // 環境情報の表示
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+  const ua = navigator.userAgent;
+  let browserName = 'Unknown';
+  if (/CriOS/.test(ua)) browserName = 'Chrome (iOS)';
+  else if (/FxiOS/.test(ua)) browserName = 'Firefox (iOS)';
+  else if (/Safari/.test(ua) && !/Chrome/.test(ua)) browserName = 'Safari';
+  else if (/Chrome/.test(ua)) browserName = 'Chrome';
+  else if (/Firefox/.test(ua)) browserName = 'Firefox';
+  else if (/Edg/.test(ua)) browserName = 'Edge';
+
+  document.getElementById('env-bar').innerHTML =
+    `<b>ブラウザ:</b> ${browserName} &nbsp;|&nbsp; ` +
+    `<b>スタンドアロン:</b> ${isStandalone ? '✅ YES' : '❌ NO'} &nbsp;|&nbsp; ` +
+    `<b>UA:</b> ${ua}`;
+
+  // 状態管理
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognition = null;
+  let running = false;
+  let allLogs = [];
+  let currentUtterance = null;
+
+  function addTimingEntry(msg) {
+    const div = document.getElementById('timing-log');
+    const entry = document.createElement('div');
+    entry.className = 'timing-entry';
+    entry.textContent = msg;
+    div.appendChild(entry);
+    div.scrollTop = div.scrollHeight;
+  }
+
+  function addErrorEntry(msg) {
+    const div = document.getElementById('error-log');
+    const entry = document.createElement('div');
+    entry.className = 'error-entry';
+    entry.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+    div.appendChild(entry);
+    div.scrollTop = div.scrollHeight;
+    allLogs.push({ type: 'error', time: Date.now(), message: msg });
+  }
+
+  function toggleRecognition() {
+    if (!SR) {
+      alert('このブラウザはWeb Speech APIに対応していません。');
+      return;
+    }
+    if (running) {
+      recognition.stop();
+    } else {
+      startRecognition();
+    }
+  }
+
+  function startRecognition() {
+    recognition = new SR();
+    recognition.lang = 'ja-JP';
+    recognition.continuous = true;
+    recognition.interimResults = true;
+
+    const btn = document.getElementById('btn');
+    const transcript = document.getElementById('transcript');
+
+    recognition.onstart = () => {
+      running = true;
+      btn.textContent = '停止';
+      btn.classList.add('running');
+      transcript.innerHTML = '';
+      currentUtterance = { startTime: Date.now(), interimTime: null, finalTime: null, text: '' };
+      addTimingEntry(`[認識開始] ${new Date().toLocaleTimeString()}`);
+    };
+
+    recognition.onresult = (event) => {
+      let interimText = '';
+      let finalText = '';
+      const now = Date.now();
+
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        if (result.isFinal) {
+          finalText += result[0].transcript;
+          if (currentUtterance && !currentUtterance.finalTime) {
+            currentUtterance.finalTime = now;
+            currentUtterance.text = finalText;
+            const dur = currentUtterance.interimTime
+              ? now - currentUtterance.interimTime
+              : now - currentUtterance.startTime;
+            addTimingEntry(`[確定] "${finalText}" — interim→final: ${dur}ms / 開始からの合計: ${now - currentUtterance.startTime}ms`);
+            allLogs.push({ type: 'utterance', startTime: currentUtterance.startTime, interimTime: currentUtterance.interimTime, finalTime: now, text: finalText, durationMs: dur });
+            currentUtterance = { startTime: now, interimTime: null, finalTime: null, text: '' };
+          }
+        } else {
+          interimText += result[0].transcript;
+          if (currentUtterance && !currentUtterance.interimTime) {
+            currentUtterance.interimTime = now;
+            addTimingEntry(`[interim初出] ${now - currentUtterance.startTime}ms後`);
+          }
+        }
+      }
+
+      // 画面表示
+      let html = '';
+      // 過去のfinalテキストを保持
+      const finals = allLogs.filter(l => l.type === 'utterance').map(l => `<span class="final">${l.text}</span>`).join('');
+      html = finals;
+      if (interimText) html += `<span class="interim"> ${interimText}</span>`;
+      transcript.innerHTML = html || '<span style="color:#aaa">ここに認識結果が表示されます</span>';
+    };
+
+    recognition.onerror = (event) => {
+      addErrorEntry(`onerror: ${event.error}`);
+      if (event.error === 'not-allowed') {
+        running = false;
+        btn.textContent = '開始';
+        btn.classList.remove('running');
+      }
+    };
+
+    recognition.onend = () => {
+      addErrorEntry(`onend（認識終了）`);
+      if (running) {
+        // continuous=trueでも切れる場合があるので自動再起動
+        setTimeout(() => { if (running) recognition.start(); }, 200);
+      } else {
+        btn.textContent = '開始';
+        btn.classList.remove('running');
+      }
+    };
+
+    recognition.start();
+  }
+
+  // 停止
+  document.getElementById('btn').addEventListener('click', () => {});
+  const origToggle = toggleRecognition;
+  window.toggleRecognition = function() {
+    if (!SR) { alert('このブラウザはWeb Speech APIに対応していません。'); return; }
+    if (running) {
+      running = false;
+      recognition.stop();
+      document.getElementById('btn').textContent = '開始';
+      document.getElementById('btn').classList.remove('running');
+    } else {
+      startRecognition();
+    }
+  };
+
+  function copyLog() {
+    const output = {
+      env: {
+        userAgent: ua,
+        browser: browserName,
+        standalone: isStandalone,
+        timestamp: new Date().toISOString()
+      },
+      logs: allLogs
+    };
+    const json = JSON.stringify(output, null, 2);
+    navigator.clipboard.writeText(json).then(() => {
+      alert('JSONをクリップボードにコピーしました！');
+    }).catch(() => {
+      prompt('コピーできませんでした。手動でコピーしてください:', json);
+    });
+  }
+</script>
+</body>
+</html>
