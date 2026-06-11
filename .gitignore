@@ -1,0 +1,8 @@
+blue_memory.json
+blue_memory.json.old
+blue_memory.json.old2
+blue_memory.json.old3
+*.wav
+__pycache__/
+*.pyc
+.env
